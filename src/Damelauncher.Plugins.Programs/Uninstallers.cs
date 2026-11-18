@@ -1,4 +1,4 @@
-using System.Diagnostics;
+using Dame.Win32;
 using Microsoft.Win32;
 
 namespace Damelauncher.Plugins.Programs;
@@ -215,10 +215,7 @@ internal sealed class Uninstallers
             return first < 0 ? new Command(line, "") : new Command(line[..first], line[(first + 1)..].Trim());
         }
 
-        internal void Run()
-        {
-            using var process = Process.Start(new ProcessStartInfo(Path, Arguments) { UseShellExecute = true });
-        }
+        internal void Run() => ShellIntegration.Open(Path, Arguments);
     }
 
     /// <param name="Folders">Every folder the program names as its own, where its app is surely found.</param>

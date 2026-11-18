@@ -1,4 +1,4 @@
-using System.Diagnostics;
+using Dame.Win32;
 
 namespace Damelauncher.Plugins.WindowsSettings;
 
@@ -78,11 +78,6 @@ internal static class SettingsPages
         ];
 
         SettingsEntry Page(string title, string section, string link, params string[] keywords) =>
-            new(new LaunchResult(provider, link, title, $"Settings › {section}", SettingsAppIcon, () => Open(link)), keywords);
-    }
-
-    private static void Open(string link)
-    {
-        using var process = Process.Start(new ProcessStartInfo(link) { UseShellExecute = true });
+            new(new LaunchResult(provider, link, title, $"Settings › {section}", SettingsAppIcon, () => ShellIntegration.Open(link)), keywords);
     }
 }

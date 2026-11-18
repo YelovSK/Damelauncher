@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Dame.Win32;
 
 namespace Damelauncher.Plugins.Everything;
@@ -44,7 +43,7 @@ internal sealed class EverythingProvider : IResultProvider, IDisposable
                 item.Name,
                 Path.GetDirectoryName(item.FullPath) ?? item.FullPath,
                 new ShellIcon(item.FullPath),
-                () => Open(item.FullPath));
+                () => ShellIntegration.Open(item.FullPath));
             results[index] = new ScoredResult(result, ScoreOffset + (FuzzyMatcher.Score(query, item.Name) ?? 0));
         }
 
@@ -68,9 +67,4 @@ internal sealed class EverythingProvider : IResultProvider, IDisposable
     }
 
     public void Dispose() => _client.Dispose();
-
-    private static void Open(string path)
-    {
-        using var process = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
-    }
 }

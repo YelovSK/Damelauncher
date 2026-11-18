@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.System.Com.StructuredStorage;
@@ -67,13 +66,13 @@ internal static class ShellAppsFolder
     internal static string GetPath(string parsingName) => FolderPath + parsingName;
 
     internal static void Launch(string parsingName, bool asAdministrator = false) =>
-        Invoke(parsingName, asAdministrator ? "runas" : null);
+        ShellIntegration.Open(GetPath(parsingName), verb: asAdministrator ? "runas" : null);
 
     /// <summary>Uninstalls a packaged app, after asking first.</summary>
     /// <remarks>
     /// A desktop program would only open the Programs and Features window, so run its own uninstaller instead.
     /// </remarks>
-    internal static void UninstallPackage(string parsingName) => Invoke(parsingName, "uninstall");
+    internal static void UninstallPackage(string parsingName) => ShellIntegration.Open(GetPath(parsingName), verb: "uninstall");
 
     /// <summary>Whether the app comes from a package, which can't run as administrator.</summary>
     /// <remarks>A packaged app's id is its package family name and app id, joined by "!".</remarks>
@@ -86,15 +85,6 @@ internal static class ShellAppsFolder
             shell.Dispose();
             packages.Dispose();
         }
-    }
-
-    private static void Invoke(string parsingName, string? verb)
-    {
-        using var process = Process.Start(new ProcessStartInfo(GetPath(parsingName))
-        {
-            UseShellExecute = true,
-            Verb = verb,
-        });
     }
 
     private static unsafe string? GetTargetPath(IShellItem2 item)

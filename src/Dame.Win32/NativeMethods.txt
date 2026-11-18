@@ -122,6 +122,15 @@ ILCreateFromPath
 ILFree
 SHObjectProperties
 SHFileOperation
+IShellWindows
+ShellWindowTypeConstants
+ShellWindowFindWindowOptions
+IShellBrowser
+IShellView
+_SVGIO
+IShellFolderViewDual
+IShellDispatch2
+CSIDL_DESKTOP
 Shell_NotifyIcon
 NOTIFYICONDATAW
 NOTIFY_ICON_MESSAGE
@@ -142,6 +151,8 @@ CoInitializeEx
 CoUninitialize
 CoCreateInstance
 CoTaskMemFree
+IServiceProvider
+SysAllocString
 OleInitialize
 OleUninitialize
 RegisterDragDrop
