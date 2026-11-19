@@ -60,8 +60,9 @@ internal static class ShellIntegration
 
             desktop.QueryService(TopLevelBrowserService, out IShellBrowser browser);
             browser.QueryActiveShellView(out IShellView view);
-            view.GetItemObject(_SVGIO.SVGIO_BACKGROUND, out IShellFolderViewDual background);
-            return (IShellDispatch2)background.get_Application();
+            // The view only hands its background out as IDispatch.
+            view.GetItemObject(_SVGIO.SVGIO_BACKGROUND, out IDispatch background);
+            return (IShellDispatch2)((IShellFolderViewDual)background).get_Application();
         }
         catch (COMException)
         {
