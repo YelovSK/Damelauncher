@@ -10,6 +10,7 @@ ShowWindow
 IsIconic
 SetForegroundWindow
 AllowSetForegroundWindow
+ASFW_ANY
 GetWindowThreadProcessId
 GetWindowPlacement
 SetWindowPlacement

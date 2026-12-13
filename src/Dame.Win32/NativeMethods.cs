@@ -18,6 +18,8 @@ internal static unsafe partial class NativeMethods
     // Requests exit of the calling thread's message loop; it does not destroy windows.
     internal static void RequestMessageLoopExit() => PostQuitMessage(0);
 
+    internal static void AllowAnyForegroundWindow() => _ = AllowSetForegroundWindow(ASFW_ANY);
+
     internal static void EnablePerMonitorDpiAwareness()
     {
         // A failure only means awareness was already selected by a manifest or host.

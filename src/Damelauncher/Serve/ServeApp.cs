@@ -55,7 +55,7 @@ internal sealed class ServeApp : IDisposable
         if (settings.Current.OpenWithWindowsKey)
         {
             // The tap arrives inside the keyboard hook, which mustn't keep the keyboard waiting.
-            _windowsKeyTap = new WindowsKeyTap(() => _window.Post(_output.Toggle));
+            _windowsKeyTap = new WindowsKeyTap(() => _window.Post(SendToggle));
         }
     }
 
@@ -144,6 +144,13 @@ internal sealed class ServeApp : IDisposable
 
             return;
         }
+    }
+
+    private void SendToggle()
+    {
+        // Pass foreground permission to the host so it can activate its window.
+        NativeMethods.AllowAnyForegroundWindow();
+        _output.Toggle();
     }
 
     private void SendResults(IReadOnlyList<LaunchResult> results)
