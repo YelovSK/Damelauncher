@@ -104,6 +104,8 @@ internal sealed class ServeIcons : IDisposable
         }
     }
 
+    internal static string GetPngPath(string directory, string key) => Path.Combine(directory, $"{Hash(key):x16}.png");
+
     public void Dispose() => _worker.Dispose();
 
     private string GetFile(string location)
@@ -111,7 +113,7 @@ internal sealed class ServeIcons : IDisposable
         if (!_files.TryGetValue(location, out string? file))
         {
             string key = GetKey(location, Directory.Exists);
-            file = Path.Combine(_directory, $"{Hash(key):x16}.png");
+            file = GetPngPath(_directory, key);
             _files.Add(location, file);
             if (!_ready.ContainsKey(file))
             {

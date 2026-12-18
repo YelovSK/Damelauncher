@@ -11,7 +11,7 @@ namespace Damelauncher.Benchmarks;
 /// <summary>
 /// Times what one keystroke costs in the search path: each provider on its own, then the whole
 /// search with ranking and merging, and that search served as text. Everything is left out, since
-/// it waits on another process.
+/// it waits on another process. Then times finding the icons of results served for the first time.
 /// </summary>
 /// <remarks>Run in Release: <c>dotnet run -c Release --project tests/Damelauncher.Benchmarks</c>.</remarks>
 internal static class Program
@@ -64,6 +64,17 @@ internal static class Program
             output.Results(command.Sequence, latest, static icon => icon is GlyphIcon glyph ? "glyph:" + glyph.Glyph : savedIcon);
             return latest.Count;
         });
+
+        ShellIcon[] programIcons = [.. (await programs.QueryAsync(string.Empty, 50, CancellationToken.None))
+            .Select(match => match.Result.Icon)
+            .OfType<ShellIcon>()
+            .Take(50)];
+        // A mix of folders, files with icons of their own, and files that show their type's, as
+        // Everything finds them.
+        ShellIcon[] fileIcons = [.. Directory.EnumerateFileSystemEntries(Environment.GetFolderPath(Environment.SpecialFolder.Windows))
+            .Take(50)
+            .Select(path => new ShellIcon(path))];
+        MeasureIcons(("Programs", programIcons), ("Files and folders", fileIcons));
     }
 
     private static int Query(IResultProvider provider, string query)
@@ -86,6 +97,69 @@ internal static class Program
             search.Search("a");
             await Task.Delay(50);
         }
+    }
+
+    // Serve mode looks up a result's PNG on the window thread the first time a run sends it, which
+    // the first query does for every result, and Everything does for each file new to the run.
+    // The PNGs are saved already, as they are after the first run, but empty, since only whether
+    // they're there matters. Repeated runs hit the file system's cache, so the first run after a
+    // restart is slower than this.
+    private static void MeasureIcons(params (string Name, ShellIcon[] Icons)[] batches)
+    {
+        const int warmupRuns = 50;
+        const int runs = 500;
+        string directory = Directory.CreateDirectory(
+            Path.Combine(Path.GetTempPath(), $"damelauncher-icons-{Guid.NewGuid():N}")).FullName;
+        try
+        {
+            Console.WriteLine();
+            Console.WriteLine("Serve icons (one batch of results, PNGs saved by an earlier run)");
+            Console.WriteLine($"  {"results",-30} {"icons",6} {"µs",10} {"bytes",10}");
+            foreach ((string name, ShellIcon[] icons) in batches)
+            {
+                foreach (ShellIcon icon in icons)
+                {
+                    File.WriteAllBytes(ServeIcons.GetPngPath(directory, ServeIcons.GetKey(icon.Location, Directory.Exists)), []);
+                }
+
+                double firstMicroseconds = 0;
+                double againMicroseconds = 0;
+                long firstBytes = 0;
+                long againBytes = 0;
+                for (int run = 0; run < warmupRuns + runs; run++)
+                {
+                    using var serveIcons = new ServeIcons(directory, static _ => { });
+                    (double first, long firstAllocated) = TimeIcons(serveIcons, icons);
+                    (double again, long againAllocated) = TimeIcons(serveIcons, icons);
+                    if (run >= warmupRuns)
+                    {
+                        firstMicroseconds += first;
+                        againMicroseconds += again;
+                        firstBytes += firstAllocated;
+                        againBytes += againAllocated;
+                    }
+                }
+
+                Console.WriteLine($"  {name + ", first time",-30} {icons.Length,6} {firstMicroseconds / runs,10:F1} {firstBytes / runs,10:N0}");
+                Console.WriteLine($"  {name + ", sent before",-30} {icons.Length,6} {againMicroseconds / runs,10:F1} {againBytes / runs,10:N0}");
+            }
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private static (double Microseconds, long Bytes) TimeIcons(ServeIcons serveIcons, ShellIcon[] icons)
+    {
+        long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+        long started = Stopwatch.GetTimestamp();
+        foreach (ShellIcon icon in icons)
+        {
+            serveIcons.Get(icon);
+        }
+
+        return (Stopwatch.GetElapsedTime(started).TotalMicroseconds, GC.GetAllocatedBytesForCurrentThread() - allocatedBefore);
     }
 
     private static void Measure(string name, Func<string, int> run)
