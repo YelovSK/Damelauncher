@@ -9,7 +9,11 @@ internal abstract record ResultIcon
 }
 
 /// <summary>The icon the shell shows for a path or shell location, such as <c>shell:AppsFolder\…</c>.</summary>
-internal sealed record ShellIcon(string Location) : ResultIcon;
+internal sealed record ShellIcon(string Location) : ResultIcon
+{
+    /// <summary>Whether the location is a folder, when the provider knows, which spares asking the file system.</summary>
+    public bool? IsFolder { get; init; }
+}
 
 /// <summary>
 /// A symbol from the system's icon font, drawn in the text's color, for results that aren't a

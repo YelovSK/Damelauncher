@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
 using Dame.Win32;
 using Damelauncher.Plugins;
@@ -19,6 +20,8 @@ internal sealed class ServeIcons : IDisposable
     // Long enough that icons in use aren't extracted again, short enough that an updated app's
     // old icon goes away.
     private static readonly TimeSpan UnusedLifetime = TimeSpan.FromDays(30);
+    // Marking an icon again soon after gains nothing against the lifetime, and costs a write.
+    private static readonly TimeSpan MarkInterval = TimeSpan.FromDays(1);
     private static readonly HashSet<string> OwnIconExtensions = new(
         [".exe", ".lnk", ".ico", ".url", ".dll", ".appref-ms", ".cpl", ".scr", ".msc", ".cur", ".ani", ".website"],
         StringComparer.OrdinalIgnoreCase);
@@ -31,18 +34,21 @@ internal sealed class ServeIcons : IDisposable
     private readonly string _directory;
     private readonly Action<string> _saved;
     private readonly ComWorkerQueue<object?> _worker = new("Serve icons", 2, static () => null);
+    // The PNGs the folder held at startup, by name hash, and when each was last used.
+    private readonly Dictionary<ulong, DateTime> _onDisk;
     // Each shell icon's PNG, once worked out.
-    private readonly Dictionary<string, string> _files = [];
-    // Whether each PNG asked for is there to send, rather than being saved or missing for good.
-    private readonly Dictionary<string, bool> _ready = [];
+    private readonly Dictionary<string, Png> _files = [];
+    // Every PNG asked for, by name hash.
+    private readonly Dictionary<ulong, Png> _pngs = [];
 
     /// <param name="saved">Called with a PNG once it's saved.</param>
     internal ServeIcons(string directory, Action<string> saved)
     {
         _directory = directory;
         _saved = saved;
-        // Before any icon is asked for, so it never deletes one about to be sent.
-        Prune(_directory, DateTime.UtcNow - UnusedLifetime);
+        // Before any icon is asked for, so it never deletes one about to be sent. Listing the
+        // folder once here spares asking the file system about each icon as it's sent.
+        _onDisk = Prune(_directory, DateTime.UtcNow - UnusedLifetime);
     }
 
     /// <returns>
@@ -51,7 +57,7 @@ internal sealed class ServeIcons : IDisposable
     /// </returns>
     internal string Get(ResultIcon? icon) => icon switch
     {
-        ShellIcon shellIcon => GetFile(shellIcon.Location),
+        ShellIcon shellIcon => GetFile(shellIcon),
         GlyphIcon glyphIcon => "glyph:" + glyphIcon.Glyph,
         _ => string.Empty,
     };
@@ -60,29 +66,18 @@ internal sealed class ServeIcons : IDisposable
     /// What a location's icon is cached by: its extension for a file whose icon comes from its
     /// type, one key for every folder, and the location itself for anything else.
     /// </summary>
-    internal static string GetKey(string location, Func<string, bool> isFolder)
-    {
-        if (!Path.IsPathFullyQualified(location) || Path.GetPathRoot(location) == location)
-        {
-            return location;
-        }
-
-        string extension = Path.GetExtension(location);
-        if (OwnIconExtensions.Contains(extension))
-        {
-            return location;
-        }
-
-        return isFolder(location) ? FolderKey : "ext:" + extension.ToLowerInvariant();
-    }
+    internal static string GetKey(string location, Func<string, bool> isFolder) =>
+        HasOwnIcon(location) ? location : GetSharedKey(location, isFolder(location));
 
     /// <summary>Deletes the PNGs, and files left from saving them, last written before the cutoff.</summary>
-    internal static void Prune(string directory, DateTime cutoffUtc)
+    /// <returns>The PNGs kept, by name hash, and when each was last written.</returns>
+    internal static Dictionary<ulong, DateTime> Prune(string directory, DateTime cutoffUtc)
     {
+        var kept = new Dictionary<ulong, DateTime>();
         var folder = new DirectoryInfo(directory);
         if (!folder.Exists)
         {
-            return;
+            return kept;
         }
 
         // The listing carries each file's last write, so checking it costs no call of its own.
@@ -90,6 +85,11 @@ internal sealed class ServeIcons : IDisposable
         {
             if (file.LastWriteTimeUtc >= cutoffUtc)
             {
+                if (TryParseName(file.Name, out ulong hash))
+                {
+                    kept[hash] = file.LastWriteTimeUtc;
+                }
+
                 continue;
             }
 
@@ -102,39 +102,67 @@ internal sealed class ServeIcons : IDisposable
                 // Tried again next run.
             }
         }
+
+        return kept;
     }
 
-    internal static string GetPngPath(string directory, string key) => Path.Combine(directory, $"{Hash(key):x16}.png");
+    internal static string GetPngPath(string directory, string key) => GetPngPath(directory, Hash(key));
 
     public void Dispose() => _worker.Dispose();
 
-    private string GetFile(string location)
-    {
-        if (!_files.TryGetValue(location, out string? file))
-        {
-            string key = GetKey(location, Directory.Exists);
-            file = GetPngPath(_directory, key);
-            _files.Add(location, file);
-            if (!_ready.ContainsKey(file))
-            {
-                Load(file, key == FolderKey ? _directory : location);
-            }
-        }
+    private static string GetPngPath(string directory, ulong hash) => Path.Combine(directory, $"{hash:x16}.png");
 
-        return _ready[file] ? file : string.Empty;
+    private static bool TryParseName(string name, out ulong hash)
+    {
+        hash = 0;
+        return name.Length == 20
+            && name.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
+            && ulong.TryParse(name.AsSpan(0, 16), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out hash);
     }
 
-    private void Load(string file, string source)
+    private static bool HasOwnIcon(string location) =>
+        !Path.IsPathFullyQualified(location)
+        || Path.GetPathRoot(location) == location
+        || OwnIconExtensions.Contains(Path.GetExtension(location));
+
+    private static string GetSharedKey(string location, bool isFolder) =>
+        isFolder ? FolderKey : "ext:" + Path.GetExtension(location).ToLowerInvariant();
+
+    private string GetFile(ShellIcon icon)
     {
-        bool exists = File.Exists(file);
-        _ready.Add(file, exists);
-        if (exists)
+        string location = icon.Location;
+        if (!_files.TryGetValue(location, out Png? png))
         {
-            MarkUsed(file);
+            string key = HasOwnIcon(location)
+                ? location
+                : GetSharedKey(location, icon.IsFolder ?? Directory.Exists(location));
+            ulong hash = Hash(key);
+            if (!_pngs.TryGetValue(hash, out png))
+            {
+                png = new Png(GetPngPath(_directory, hash));
+                _pngs.Add(hash, png);
+                Load(png, hash, key == FolderKey ? _directory : location);
+            }
+
+            _files.Add(location, png);
         }
-        else
+
+        return png.Ready ? png.Path : string.Empty;
+    }
+
+    private void Load(Png png, ulong hash, string source)
+    {
+        if (!_onDisk.TryGetValue(hash, out DateTime lastUsedUtc))
         {
-            _ = SaveAsync(file, source);
+            _ = SaveAsync(png, source);
+            return;
+        }
+
+        png.Ready = true;
+        if (lastUsedUtc < DateTime.UtcNow - MarkInterval)
+        {
+            // Behind saves, which someone is waiting for.
+            _ = _worker.Enqueue((_, _) => MarkUsed(png.Path), priority: -1);
         }
     }
 
@@ -151,7 +179,7 @@ internal sealed class ServeIcons : IDisposable
         }
     }
 
-    private async Task SaveAsync(string file, string source)
+    private async Task SaveAsync(Png png, string source)
     {
         try
         {
@@ -165,13 +193,13 @@ internal sealed class ServeIcons : IDisposable
                     return false;
                 }
 
-                PngWriter.Save(file, image.Width, image.Height, image.Pixels);
+                PngWriter.Save(png.Path, image.Width, image.Height, image.Pixels);
                 return true;
             });
             if (saved)
             {
-                _ready[file] = true;
-                _saved(file);
+                png.Ready = true;
+                _saved(png.Path);
             }
         }
         catch (Exception exception) when (exception is OperationCanceledException or IOException or UnauthorizedAccessException or COMException)
@@ -190,5 +218,13 @@ internal sealed class ServeIcons : IDisposable
         }
 
         return hash;
+    }
+
+    private sealed class Png(string path)
+    {
+        internal string Path { get; } = path;
+
+        // Whether it's there to send, rather than being saved or missing for good.
+        internal bool Ready { get; set; }
     }
 }

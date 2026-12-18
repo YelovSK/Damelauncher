@@ -1,3 +1,4 @@
+using Damelauncher.Plugins;
 using Damelauncher.Serve;
 
 namespace Damelauncher.Tests.Serve;
@@ -55,6 +56,58 @@ public sealed class ServeIconsTests
         Assert.IsFalse(File.Exists(stale));
         Assert.IsFalse(File.Exists(leftover));
         Assert.IsTrue(File.Exists(recent));
+    }
+
+    [TestMethod]
+    public void AnIconSavedByAnEarlierRunIsSentAtOnce()
+    {
+        const string location = @"shell:AppsFolder\Tool";
+        string png = WriteFile(Path.GetFileName(ServeIcons.GetPngPath(_directory, location)), DateTime.UtcNow);
+        using var icons = new ServeIcons(_directory, static _ => { });
+
+        Assert.AreEqual(png, icons.Get(new ShellIcon(location)));
+    }
+
+    [TestMethod]
+    public void AnIconNotSavedYetIsSentEmpty()
+    {
+        using var icons = new ServeIcons(_directory, static _ => { });
+
+        Assert.AreEqual(string.Empty, icons.Get(new ShellIcon(@"shell:AppsFolder\Missing")));
+    }
+
+    [TestMethod]
+    public void AFolderTheProviderNamesSharesTheFolderIcon()
+    {
+        // Nothing is at this path, so only the provider can say it's a folder.
+        const string location = @"C:\missing\Project.v2";
+        string png = WriteFile(Path.GetFileName(ServeIcons.GetPngPath(_directory, ServeIcons.GetKey(location, _ => true))), DateTime.UtcNow);
+        using var icons = new ServeIcons(_directory, static _ => { });
+
+        Assert.AreEqual(png, icons.Get(new ShellIcon(location) { IsFolder = true }));
+    }
+
+    [TestMethod]
+    public void UsingAnIconMarksItOnlyWhenItWasLastMarkedDaysAgo()
+    {
+        DateTime recently = DateTime.UtcNow - TimeSpan.FromHours(1);
+        DateTime daysAgo = DateTime.UtcNow - TimeSpan.FromDays(3);
+        string recent = WriteFile(Path.GetFileName(ServeIcons.GetPngPath(_directory, "recent")), recently);
+        string old = WriteFile(Path.GetFileName(ServeIcons.GetPngPath(_directory, "old")), daysAgo);
+        using var icons = new ServeIcons(_directory, static _ => { });
+
+        icons.Get(new ShellIcon("recent"));
+        icons.Get(new ShellIcon("old"));
+
+        // Marked on a worker, behind any marks asked for before it.
+        DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (File.GetLastWriteTimeUtc(old) == daysAgo && DateTime.UtcNow < deadline)
+        {
+            Thread.Sleep(10);
+        }
+
+        Assert.IsTrue(File.GetLastWriteTimeUtc(old) > recently);
+        Assert.AreEqual(recently, File.GetLastWriteTimeUtc(recent));
     }
 
     [TestMethod]

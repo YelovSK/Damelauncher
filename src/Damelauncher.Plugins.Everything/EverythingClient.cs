@@ -4,7 +4,7 @@ using Dame.Win32;
 
 namespace Damelauncher.Plugins.Everything;
 
-internal readonly record struct EverythingItem(string Name, string FullPath);
+internal readonly record struct EverythingItem(string Name, string FullPath, bool IsFolder);
 
 /// <summary>
 /// Searches through a running Everything's IPC interface: a query goes to its window as
@@ -25,6 +25,8 @@ internal sealed class EverythingClient : IDisposable
     private const uint RequestName = 0x1;
     private const uint RequestFullPath = 0x4;
     private const uint SortNameAscending = 1;
+    // EVERYTHING_IPC_FOLDER
+    private const uint FolderFlag = 0x1;
     private const int QueryHeaderSize = 7 * sizeof(uint);
     private const int ListHeaderSize = 5 * sizeof(uint);
     private const int ItemHeaderSize = 2 * sizeof(uint);
@@ -118,10 +120,12 @@ internal sealed class EverythingClient : IDisposable
         for (int index = 0; index < count; index++)
         {
             // Each index entry is the item's flags, then where its fields start.
-            int offset = checked((int)ReadUInt32(data, ListHeaderSize + (index * ItemHeaderSize) + 4));
+            int entry = ListHeaderSize + (index * ItemHeaderSize);
+            uint flags = ReadUInt32(data, entry);
+            int offset = checked((int)ReadUInt32(data, entry + 4));
             string name = ReadText(data, ref offset);
             string fullPath = ReadText(data, ref offset);
-            items[index] = new EverythingItem(name, fullPath);
+            items[index] = new EverythingItem(name, fullPath, (flags & FolderFlag) != 0);
         }
 
         return items;

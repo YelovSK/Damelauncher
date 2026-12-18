@@ -74,7 +74,9 @@ internal static class Program
         ShellIcon[] fileIcons = [.. Directory.EnumerateFileSystemEntries(Environment.GetFolderPath(Environment.SpecialFolder.Windows))
             .Take(50)
             .Select(path => new ShellIcon(path))];
-        MeasureIcons(("Programs", programIcons), ("Files and folders", fileIcons));
+        // The same, as Everything sends them, saying which are folders.
+        ShellIcon[] everythingIcons = [.. fileIcons.Select(icon => icon with { IsFolder = Directory.Exists(icon.Location) })];
+        MeasureIcons(("Programs", programIcons), ("Files and folders", fileIcons), ("Everything", everythingIcons));
     }
 
     private static int Query(IResultProvider provider, string query)
