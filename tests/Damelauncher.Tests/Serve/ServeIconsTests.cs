@@ -44,14 +44,14 @@ public sealed class ServeIconsTests
         Assert.AreEqual(location, ServeIcons.GetKey(location, _ => true));
 
     [TestMethod]
-    public void PruningDeletesOnlyWhatWasLastWrittenBeforeTheCutoff()
+    public void StartingDeletesOnlyWhatWentUnusedForAMonth()
     {
         DateTime cutoff = DateTime.UtcNow - TimeSpan.FromDays(30);
         string stale = WriteFile("stale.png", cutoff - TimeSpan.FromDays(1));
         string leftover = WriteFile("leftover.png.4.tmp", cutoff - TimeSpan.FromDays(1));
         string recent = WriteFile("recent.png", cutoff + TimeSpan.FromDays(1));
 
-        ServeIcons.Prune(_directory, cutoff);
+        using var icons = new ServeIcons(_directory, static _ => { });
 
         Assert.IsFalse(File.Exists(stale));
         Assert.IsFalse(File.Exists(leftover));
@@ -88,6 +88,15 @@ public sealed class ServeIconsTests
     }
 
     [TestMethod]
+    public void FilesOfOneTypeShareTheIconSavedForThatType()
+    {
+        string png = WriteFile(Path.GetFileName(ServeIcons.GetPngPath(_directory, ServeIcons.GetKey(@"C:\notes\a.TXT", NoFolders))), DateTime.UtcNow);
+        using var icons = new ServeIcons(_directory, static _ => { });
+
+        Assert.AreEqual(png, icons.Get(new ShellIcon(@"D:\b.txt") { IsFolder = false }));
+    }
+
+    [TestMethod]
     public void UsingAnIconMarksItOnlyWhenItWasLastMarkedDaysAgo()
     {
         DateTime recently = DateTime.UtcNow - TimeSpan.FromHours(1);
@@ -111,8 +120,10 @@ public sealed class ServeIconsTests
     }
 
     [TestMethod]
-    public void PruningAMissingFolderDoesNothing() =>
-        ServeIcons.Prune(Path.Combine(_directory, "missing"), DateTime.UtcNow);
+    public void StartingWithoutAFolderDoesNothing()
+    {
+        using var icons = new ServeIcons(Path.Combine(_directory, "missing"), static _ => { });
+    }
 
     private static bool NoFolders(string location) => false;
 
