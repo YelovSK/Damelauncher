@@ -22,10 +22,9 @@ internal static class Program
             }
 
             var settings = SettingsService.Load();
-            if (args is ["--serve"])
+            if (args is ["--serve", .. string[] options])
             {
-                using var server = new ServeApp(settings);
-                server.Run();
+                Serve(settings, options);
                 return;
             }
 
@@ -44,6 +43,23 @@ internal static class Program
         {
             NativeMethods.UninitializeComApartment();
         }
+    }
+
+    private static void Serve(SettingsService settings, string[] options)
+    {
+        using IServeTransport? transport = options switch
+        {
+            [] => new StandardStreamTransport(),
+            ["--connect", string url] => WebSocketTransport.Connect(url, TimeSpan.FromSeconds(5)),
+            _ => null,
+        };
+        if (transport is null)
+        {
+            return;
+        }
+
+        using var server = new ServeApp(settings, transport);
+        server.Run();
     }
 
 #if !DEBUG

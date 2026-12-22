@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Text;
 using Dame.Win32;
 using Damelauncher.Plugins;
 using Damelauncher.Search;
@@ -9,7 +8,7 @@ namespace Damelauncher.Serve;
 
 /// <summary>
 /// Serve mode: the launcher's search without its window, for another program that shows the
-/// results itself. Commands arrive on standard input, and results leave on standard output.
+/// results itself. Commands and results travel over an <see cref="IServeTransport"/>.
 /// </summary>
 /// <remarks>
 /// It shares the settings and launch history with the launcher, but none of its window, tray
@@ -17,6 +16,7 @@ namespace Damelauncher.Serve;
 /// </remarks>
 internal sealed class ServeApp : IDisposable
 {
+    private readonly IServeTransport _transport;
     private readonly AppWindow _window;
     private readonly ServeOutput _output;
     private readonly ServeIcons _icons;
@@ -26,19 +26,14 @@ internal sealed class ServeApp : IDisposable
     private IReadOnlyList<LaunchResult> _results = [];
     private long _sequence;
 
-    internal ServeApp(SettingsService settings)
+    internal ServeApp(SettingsService settings, IServeTransport transport)
     {
+        _transport = transport;
         // Never shown, it runs the message loop the providers rely on. Its own title keeps the
         // launcher's installer, which closes the launcher's windows by title, from closing it.
         _window = new AppWindow($"{LauncherApp.AppName} Serve", 1, 1, frame: AppWindowFrame.Popup);
         SynchronizationContext.SetSynchronizationContext(new WindowSynchronizationContext(_window.Post));
-        _output = new ServeOutput(
-            // Big enough for a whole batch of results, so each goes out in one write.
-            new StreamWriter(
-                Console.OpenStandardOutput(),
-                new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
-                bufferSize: 16 * 1024),
-            () => _window.Post(_window.Close));
+        _output = new ServeOutput(transport.Output, () => _window.Post(_window.Close));
         _icons = new ServeIcons(ServeIcons.DefaultDirectory, SendIcon);
         // Without the launcher's own commands, which open its settings or quit it.
         IResultProvider[] plugins = LauncherApp.CreatePlugins();
@@ -86,23 +81,15 @@ internal sealed class ServeApp : IDisposable
     // On a thread of its own, since reading waits for the next line.
     private void ReadCommands()
     {
-        try
+        while (_transport.ReadLine() is { } line)
         {
-            using var reader = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8);
-            while (reader.ReadLine() is { } line)
+            if (ServeCommand.Parse(line) is { } command)
             {
-                if (ServeCommand.Parse(line) is { } command)
-                {
-                    _window.Post(() => Handle(command));
-                }
+                _window.Post(() => Handle(command));
             }
         }
-        catch (IOException)
-        {
-            // A broken pipe ends the input the same as its end does.
-        }
 
-        // The program that started it has quit or died, so there's no one left to serve.
+        // The program it searches for has quit or died, so there's no one left to serve.
         _window.Post(_window.Close);
     }
 
