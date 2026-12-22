@@ -35,6 +35,26 @@ internal sealed class ServeOutput(TextWriter writer, Action disconnected)
             WriteLine("end", tag);
         });
 
+    /// <summary>Everything else that can be done with a result, which may be nothing.</summary>
+    internal void Actions(LaunchResult target, IReadOnlyList<LaunchResult> actions) =>
+        Send(() =>
+        {
+            writer.Write("begin-actions");
+            WriteField(target.Provider.Id);
+            WriteField(target.Id);
+            writer.Write('\n');
+            foreach (LaunchResult action in actions)
+            {
+                writer.Write("action");
+                WriteField(action.Id);
+                WriteField(action.Title);
+                WriteField(action.Subtitle);
+                writer.Write('\n');
+            }
+
+            writer.Write("end-actions\n");
+        });
+
     /// <summary>An icon that arrived after the result was sent without one.</summary>
     internal void Icon(LaunchResult result, string path) =>
         Send(() =>

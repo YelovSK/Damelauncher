@@ -27,6 +27,13 @@ public sealed class ServeCommandTests
             ServeCommand.Parse("run\tprograms\tC:\\a:b\\tc"));
 
     [TestMethod]
+    public void ReadsARequestForActions() =>
+        Assert.AreEqual(new ActionsCommand("files", @"C:\a.txt"), ServeCommand.Parse("actions\tfiles\tC:\\a.txt"));
+
+    [TestMethod]
+    public void ReadsAnAct() => Assert.AreEqual(new ActCommand("end:12"), ServeCommand.Parse("act\tend:12"));
+
+    [TestMethod]
     public void ReadsQuit() => Assert.IsInstanceOfType<QuitCommand>(ServeCommand.Parse("quit"));
 
     [TestMethod]
@@ -36,6 +43,8 @@ public sealed class ServeCommandTests
     [DataRow("query\tx\ttext")]
     [DataRow("query\t-1\ttext")]
     [DataRow("run\tprograms")]
+    [DataRow("actions\tprograms")]
+    [DataRow("act")]
     [DataRow("quit\tnow")]
     [DataRow("Query\t1\ttext")]
     public void IgnoresWhatIsntACommand(string line) => Assert.IsNull(ServeCommand.Parse(line));

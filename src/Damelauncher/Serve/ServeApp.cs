@@ -24,6 +24,8 @@ internal sealed class ServeApp : IDisposable
     private readonly WindowsKeyTap? _windowsKeyTap;
     // The results last sent, which run commands pick from.
     private IReadOnlyList<LaunchResult> _results = [];
+    // The actions last sent, which act commands pick from.
+    private IReadOnlyList<LaunchResult> _actions = [];
     private long _sequence;
 
     internal ServeApp(SettingsService settings, IServeTransport transport)
@@ -102,7 +104,26 @@ internal sealed class ServeApp : IDisposable
                 _search.Search(query.Text);
                 break;
             case RunCommand run:
-                Launch(run);
+                if (FindResult(run.Provider, run.Id) is { } result && TryExecute(result))
+                {
+                    _search.RecordLaunch(result);
+                }
+
+                break;
+            case ActionsCommand actions:
+                if (FindResult(actions.Provider, actions.Id) is { } target)
+                {
+                    _actions = _search.GetActions(target);
+                    _output.Actions(target, _actions);
+                }
+
+                break;
+            case ActCommand act:
+                if (_actions.FirstOrDefault(action => action.Id == act.Id) is { } chosen)
+                {
+                    TryExecute(chosen);
+                }
+
                 break;
             case QuitCommand:
                 _window.Close();
@@ -110,26 +131,20 @@ internal sealed class ServeApp : IDisposable
         }
     }
 
-    private void Launch(RunCommand run)
+    private LaunchResult? FindResult(string provider, string id) =>
+        _results.FirstOrDefault(result => result.Provider.Id == provider && result.Id == id);
+
+    private static bool TryExecute(LaunchResult result)
     {
-        foreach (LaunchResult result in _results)
+        try
         {
-            if (result.Provider.Id != run.Provider || result.Id != run.Id)
-            {
-                continue;
-            }
-
-            try
-            {
-                result.Execute();
-                _search.RecordLaunch(result);
-            }
-            catch (Win32Exception)
-            {
-                // A program that isn't installed isn't worth taking the search down for.
-            }
-
-            return;
+            result.Execute();
+            return true;
+        }
+        catch (Win32Exception)
+        {
+            // A program that isn't installed isn't worth taking the search down for.
+            return false;
         }
     }
 

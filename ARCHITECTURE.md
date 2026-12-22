@@ -68,12 +68,17 @@ Both directions are UTF-8 lines of tab-separated fields; tabs and line breaks in
 ```text
 → query  <seq> <text>              seq increases; a newer query cancels this one
 → run    <provider> <id>           runs one of the results last sent, counting it as a launch
+→ actions <provider> <id>          asks for the actions of one of the results last sent
+→ act    <id>                      runs one of the actions last sent, which doesn't count as a launch
 → quit
 ← ready                            once every provider has initialized
 ← begin  <seq>                     all of the current results for query <seq>, best first,
 ← result <provider> <id> <title> <subtitle> <icon>
 ← end    <seq>
 ← icon   <provider> <id> <path>    an icon that arrived after its result was sent
+← begin-actions <provider> <id>    what else can be done with a result, possibly nothing
+← action <id> <title> <subtitle>
+← end-actions
 ← toggle                           the Windows key was tapped
 ```
 

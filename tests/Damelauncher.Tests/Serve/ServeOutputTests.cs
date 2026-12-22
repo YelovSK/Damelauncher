@@ -56,6 +56,21 @@ public sealed class ServeOutputTests : IDisposable
     }
 
     [TestMethod]
+    public void FramesTheActionsOfAResult()
+    {
+        ServeOutput output = Create();
+        LaunchResult target = Result("a", "Alpha", "", null);
+
+        output.Actions(target, [Result("runas", "Run as administrator", "Alpha", null)]);
+        output.Actions(target, []);
+
+        Assert.AreEqual(
+            "begin-actions\tprograms\ta\naction\trunas\tRun as administrator\tAlpha\nend-actions\n"
+            + "begin-actions\tprograms\ta\nend-actions\n",
+            _writer.ToString());
+    }
+
+    [TestMethod]
     public void SendsReadyAndToggle()
     {
         ServeOutput output = Create();

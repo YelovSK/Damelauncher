@@ -17,6 +17,8 @@ internal abstract record ServeCommand
             ["query", string sequence] => Query(sequence, string.Empty),
             ["query", string sequence, string text] => Query(sequence, text),
             ["run", string provider, string id] => new RunCommand(provider, id),
+            ["actions", string provider, string id] => new ActionsCommand(provider, id),
+            ["act", string id] => new ActCommand(id),
             ["quit"] => new QuitCommand(),
             _ => null,
         };
@@ -32,5 +34,11 @@ internal sealed record QueryCommand(long Sequence, string Text) : ServeCommand;
 
 /// <summary>Runs one of the results last sent, by the provider and result ids it was sent with.</summary>
 internal sealed record RunCommand(string Provider, string Id) : ServeCommand;
+
+/// <summary>Asks what else can be done with one of the results last sent.</summary>
+internal sealed record ActionsCommand(string Provider, string Id) : ServeCommand;
+
+/// <summary>Runs one of the actions last sent.</summary>
+internal sealed record ActCommand(string Id) : ServeCommand;
 
 internal sealed record QuitCommand : ServeCommand;
